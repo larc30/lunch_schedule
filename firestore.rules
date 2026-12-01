@@ -1,0 +1,93 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ▼ 슈퍼관리자 이메일 — Authentication에 실제로 등록한 계정만 넣을 것 (여러 명 가능)
+    function isSuper() {
+      return request.auth != null
+          && request.auth.token.get('email', '') in ['admin@example.com'];
+    }
+
+    // 이 이름의 PIN 계정으로 로그인한 사람인지
+    function isOwner(name) {
+      let p = /databases/$(database)/documents/accounts/$(name);
+      return request.auth != null
+          && exists(p)
+          && get(p).data.uid == request.auth.uid;
+    }
+
+    // 일반관리자: 슈퍼관리자가 명단에서 지정한 사람 (admins/{PIN 계정 uid})
+    function adminName() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.name;
+    }
+    function isGeneralAdmin() {
+      return request.auth != null
+          && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+          && isOwner(adminName());
+    }
+    function isAdmin() {
+      return isSuper() || isGeneralAdmin();
+    }
+    // 일반관리자가 만든 회차인지 (owner = 만든 사람 이름)
+    function ownsRound(data) {
+      return isGeneralAdmin() && data.get('owner', null) == adminName();
+    }
+
+    // 전체 명단: 누구나 읽기. 슈퍼관리자는 자유롭게 수정, 일반관리자는 추가만(삭제 불가)
+    match /settings/team {
+      allow read: if true;
+      allow create, update: if request.resource.data.members is list
+                            && request.resource.data.members.size() <= 300
+                            && (isSuper()
+                                || (isGeneralAdmin()
+                                    && (resource == null
+                                        || request.resource.data.members.hasAll(resource.data.members))));
+    }
+
+    // 일반관리자 지정: 슈퍼관리자만 지정·해제, 본인은 자기 것만 조회
+    match /admins/{uid} {
+      allow get: if isSuper() || (request.auth != null && request.auth.uid == uid);
+      allow list: if isSuper();
+      allow write: if isSuper();
+    }
+
+    // 이름별 PIN 계정: 등록된 이름만, 최초 1회만 생성. 초기화(삭제)는 관리자
+    match /accounts/{name} {
+      allow read: if true;
+      allow create: if request.auth != null
+                    && request.resource.data.uid == request.auth.uid
+                    && request.resource.data.email == request.auth.token.email
+                    && request.resource.data.name == name
+                    && name in get(/databases/$(database)/documents/settings/team).data.members;
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+
+    // 회차가 진행 중이고, 이 이름이 회차 참여자인지 (참여자를 지정하지 않은 예전 회차는 전원 허용)
+    function canRespond(roundId, name) {
+      let r = get(/databases/$(database)/documents/rounds/$(roundId)).data;
+      return r.status == 'open'
+          && (r.get('members', null) == null || name in r.get('members', []));
+    }
+
+    // 회차: 누구나 읽기. 슈퍼관리자는 전체, 일반관리자는 본인이 만든 회차만 생성·수정·삭제
+    match /rounds/{roundId} {
+      allow read: if true;
+      allow create: if isSuper() || ownsRound(request.resource.data);
+      allow update: if isSuper() || (ownsRound(resource.data) && ownsRound(request.resource.data));
+      allow delete: if isSuper() || ownsRound(resource.data);
+
+      // 응답 (문서 ID = 이름): 조회는 누구나(일반 화면엔 날짜별 합계만 표시), 저장·수정은 본인 + 회차 참여자만
+      match /responses/{name} {
+        allow read: if true;
+        allow create, update: if isOwner(name)
+                              && request.resource.data.name == name
+                              && request.resource.data.uid == request.auth.uid
+                              && request.resource.data.picks is map
+                              && canRespond(roundId, name);
+        allow delete: if isSuper()
+                      || ownsRound(get(/databases/$(database)/documents/rounds/$(roundId)).data);
+      }
+    }
+  }
+}
