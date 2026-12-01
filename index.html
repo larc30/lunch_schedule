@@ -46,8 +46,8 @@
   /* 헤더 — 관리자 */
   body.admin header{background:#191f28;border-bottom:0;color:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
   body.admin .brand .logo{background:rgba(255,255,255,.12)}
-  body.admin{background:#e9edf3}
-  .adminstrip{background:#ffc53d;color:#191f28;font-size:12px;font-weight:700;text-align:center;padding:5px 12px;letter-spacing:0}
+  body.admin{background:#eef1f5}
+  body.admin header{box-shadow:inset 0 -3px 0 #ffc53d}
   .adminbtn{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;background:#191f28;color:#fff;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
   .adminbtn:hover{background:#333d4b}
   a.logout{text-decoration:none;display:inline-flex;align-items:center}
@@ -162,7 +162,7 @@
     font-size:14px;font-weight:500;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:20;max-width:calc(100% - 32px);width:max-content;text-align:center;
     box-shadow:0 8px 24px rgba(16,24,40,.2)}
   .toast.show{opacity:1;transform:translate(-50%,0)}
-  body.admin .toast{top:calc(138px + env(safe-area-inset-top,0px))}
+  body.admin .toast{top:calc(110px + env(safe-area-inset-top,0px))}
 
   .loading{display:flex;align-items:center;justify-content:center;gap:10px;padding:56px 0;color:var(--faint);font-size:14px}
   .spin{width:18px;height:18px;border-radius:50%;border:2px solid var(--line-strong);border-top-color:var(--pri);animation:spin .8s linear infinite}
@@ -863,8 +863,10 @@ function identChanged(){
   syncMyAdmin();
   drawHeader();
   ident.subs.forEach(f=>f());
-  if(prevMe!==ident.me&&!adminUser&&(location.hash||"").startsWith("#/admin"))route();
+  const becameReady=ident.ready&&!identWasReady;identWasReady=ident.ready;
+  if((prevMe!==ident.me||becameReady)&&!adminUser&&(location.hash||"").startsWith("#/admin"))route();
 }
+let identWasReady=false;
 function syncMyAdmin(){
   const u=ident.me?ident.uid:null;
   if(u===myAdminUid)return;
@@ -904,7 +906,6 @@ function drawHeader(){
         <div class="acct"><span class="email">${esc(rl==="super"?(adminUser.email||""):ident.me+"님")}</span>
           ${rl==="super"?`<button class="logout" id="logout">관리자 로그아웃</button>`:`<a class="logout" href="#/">일반 화면으로</a>`}</div>
       </div></div>
-      <div class="adminstrip">🔧 관리자 모드 · 이 화면은 관리자만 볼 수 있어요${rl==="admin"?" · 내가 만든 회차만 보여요":""}</div>
       <div class="bar2"><div class="wrap">
         <a href="#/admin" class="${tab==="rounds"?"on":""}">회차</a>
         <a href="#/admin/members" class="${tab==="members"?"on":""}">명단</a>
@@ -1241,7 +1242,9 @@ function renderRound(id){
 
 // ── 관리자: 로그인 ────────────────────────────
 function adminGate(render){
-  if(!adminReady||!ident.ready||!myAdminLoaded){$view.innerHTML=LOADING;return}
+  if(!adminReady){$view.innerHTML=LOADING;return}
+  if(adminUser){render();return}                                   // 슈퍼관리자는 바로 진입
+  if(!ident.ready||!myAdminLoaded){$view.innerHTML=LOADING;return} // 일반관리자 여부 확인 중
   if(role()){render();return}
   $view.innerHTML=`
     <form class="card login" id="adminForm" style="margin-top:28px" novalidate>
@@ -1279,7 +1282,7 @@ function renderAdminHome(){
   let rounds=null,members=[],resps={},countSubs={};
   $view.innerHTML=`
     <div class="page-h with-act">
-      <div><h1>회차</h1><p class="sub">약속 일정 조사를 만들고 응답을 확인해요.</p></div>
+      <div><h1>회차</h1><p class="sub">약속 일정 조사를 만들고 응답을 확인해요.${role()==="admin"?" 내가 만든 회차만 보여요.":""}</p></div>
       <a class="btn primary" href="#/admin/new">+ 새 회차</a>
     </div>
     <div id="roundList">${LOADING}</div>`;
