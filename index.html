@@ -88,6 +88,9 @@
   .mt{margin-top:12px}
   .row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
   .row.tight{gap:6px}
+  .img-bar{display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap;margin:-6px 0 16px}
+  .img-bar .chk{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;color:var(--sub);cursor:pointer}
+  .img-bar .chk input{width:16px;height:16px;margin:0;accent-color:var(--pri)}
   .between{justify-content:space-between}
   .ok{color:var(--good)}
   .warn{color:var(--warn)}
@@ -429,6 +432,135 @@ function matrixHtml(s,responses,me,fin){
       <td>${r?p.size:"-"}</td></tr>`}).join("");
   const foot=`<tr class="foot"><td class="nm">가능 인원</td>${s.dates.map(d=>`<td class="tot ${s.best.has(d)?"best":""}">${s.heat[d]}</td>`).join("")}<td></td></tr>`;
   return `<div class="mx-wrap"><table class="mx"><thead><tr><th class="nm">이름</th>${head}<th>계</th></tr></thead><tbody>${body}${foot}</tbody></table></div>`;
+}
+
+// ── 결과 이미지(메일 붙여넣기용): 캔버스로 직접 그려 클립보드에 복사 ─
+// o: {round, parts, responses, withNames}
+function drawReport(o){
+  const {round,parts,responses,withNames}=o;
+  const s=summarize(round,parts,responses),fin=round.finalDate,total=Math.max(parts.length,1);
+  const SC=2,WD=760,P=32;                       // 2배 해상도로 그려 선명하게
+  const cv=document.createElement("canvas");cv.width=WD*SC;cv.height=4000*SC;
+  const g=cv.getContext("2d");g.scale(SC,SC);
+  const FF=getComputedStyle(document.body).fontFamily||"sans-serif";
+  const C={text:"#191f28",sub:"#4e5968",faint:"#8b95a1",line:"#e8eaee",fill:"#f2f4f6",pri:"#2f61f0",priSoft:"#eaf0ff",
+    good:"#087443",sun:"#e5484d",sat:"#2f61f0",hot:"#d9480f",h:["#f6f7f9","#ffeedd","#ffd5ab","#ffb56e","#ff9233"]};
+  const font=(sz,wt=400)=>{g.font=`${wt} ${sz}px ${FF}`};
+  const txt=(t,x,y,{sz=14,wt=400,c=C.text,al="left",bl="alphabetic"}={})=>{font(sz,wt);g.fillStyle=c;g.textAlign=al;g.textBaseline=bl;g.fillText(t,x,y)};
+  const rr=(x,y,w,h,r,fill,stroke,lw=1)=>{g.beginPath();g.roundRect(x,y,w,h,r);if(fill){g.fillStyle=fill;g.fill()}if(stroke){g.lineWidth=lw;g.strokeStyle=stroke;g.stroke()}};
+  const wrap=(t,maxW,sz)=>{font(sz);const out=[];let line="";for(const w of t.split(" ")){const tr=line?line+" "+w:w;if(g.measureText(tr).width>maxW&&line){out.push(line);line=w}else line=tr}if(line)out.push(line);return out};
+  const now=new Date();
+  let y=P;
+
+  g.fillStyle="#fff";g.fillRect(0,0,WD,4000);
+  // 머리말
+  txt(`🍱 ${APP_NAME}`,P,y+12,{sz:13,wt:600,c:C.faint});
+  txt(`${now.getMonth()+1}/${now.getDate()} ${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")} 기준`,WD-P,y+12,{sz:12,c:C.faint,al:"right"});
+  y+=42;
+  txt(round.title,P,y,{sz:24,wt:800});
+  font(24,800);const tw=g.measureText(round.title).width;
+  const st=fin?["확정",C.pri,C.priSoft]:round.status==="open"?["진행중",C.good,"#e2f6eb"]:["마감",C.sub,C.fill];
+  font(12,700);const bw=g.measureText(st[0]).width+16;rr(P+tw+10,y-18,bw,22,11,st[2]);txt(st[0],P+tw+10+bw/2,y-3,{sz:12,wt:700,c:st[1],al:"center"});
+  y+=24;txt(dateSummary(round),P,y,{sz:14,c:C.sub});
+  y+=22;
+
+  if(fin){
+    rr(P,y,WD-P*2,48,12,C.priSoft,"#cfdcff");
+    txt(`🎉 ${fmtDate(fin)} 확정`,P+16,y+30,{sz:17,wt:800,c:"#1d46c2"});
+    txt(`가능 ${s.heat[fin]??0}명 / ${parts.length}명`,WD-P-16,y+30,{sz:14,wt:600,c:"#1d46c2",al:"right"});
+    y+=64;
+  }
+
+  // 응답 진행률
+  txt("응답",P,y+14,{sz:14,c:C.sub});txt(`${s.responded}/${parts.length}명`,P+36,y+14,{sz:14,wt:700});
+  const bx=P+120,bwid=WD-P-bx;rr(bx,y+6,bwid,8,4,C.fill);
+  if(s.responded)rr(bx,y+6,Math.max(8,bwid*s.responded/total),8,4,C.good);
+  y+=36;
+
+  // 상위 날짜
+  if(s.top.length){
+    s.top.forEach((d,i)=>{
+      rr(P,y,26,26,7,i===0?C.hot:C.fill);txt(String(i+1),P+13,y+18,{sz:13,wt:700,c:i===0?"#fff":C.sub,al:"center"});
+      txt(fmtDate(d),P+38,y+18,{sz:16,wt:700});
+      const x0=P+160,w0=WD-P-60-x0;rr(x0,y+9,w0,8,4,C.fill);rr(x0,y+9,Math.max(8,w0*s.heat[d]/total),8,4,i===0?C.h[4]:C.h[3]);
+      txt(`${s.heat[d]}명`,WD-P,y+19,{sz:16,wt:800,al:"right"});
+      y+=34;
+      if(withNames){
+        const yes=parts.filter(m=>(responses[m]?.picks?.date||[]).includes(d));
+        for(const ln of wrap(`가능: ${yes.join(", ")}`,WD-P*2-38,13)){txt(ln,P+38,y+4,{sz:13,c:C.sub});y+=19}
+        y+=8;
+      }
+    });
+  }else{txt("아직 가능한 날을 고른 사람이 없어요.",P,y+16,{sz:14,c:C.sub});y+=34}
+  y+=10;
+
+  // 달력 (한 줄에 2개월)
+  const ds=s.dates,cand=new Set(ds);
+  if(ds.length){
+    const months=monthsBetween(ds[0],ds[ds.length-1]),COLS=months.length===1?1:2,GAP=24;
+    const MW=COLS===1?WD-P*2:(WD-P*2-GAP)/2,cw=MW/7,ch=COLS===1?56:46; // 한 달이면 크게
+    for(let mi=0;mi<months.length;mi+=COLS){
+      let rowH=0;
+      months.slice(mi,mi+COLS).forEach(([yy,mm],k)=>{
+        const x0=P+k*(MW+GAP);let yy0=y;
+        txt(`${yy}년 ${mm+1}월`,x0,yy0+16,{sz:16,wt:800});yy0+=30;
+        for(let i=0;i<7;i++)txt(W[i],x0+cw*i+cw/2,yy0+12,{sz:12,wt:600,c:i===0?C.sun:i===6?C.sat:C.faint,al:"center"});
+        yy0+=22;
+        const lead=new Date(yy,mm,1).getDay(),days=new Date(yy,mm+1,0).getDate();
+        for(let d=1;d<=days;d++){
+          const idx=lead+d-1,cx=x0+(idx%7)*cw,cy=yy0+Math.floor(idx/7)*ch,dt=new Date(yy,mm,d),key=ymd(dt),w=dt.getDay(),hol=KR_HOLIDAYS[key];
+          const dayC=(w===0||hol)?C.sun:w===6?C.sat:C.sub;
+          if(!cand.has(key)){
+            txt(String(d),cx+cw/2,cy+ch/2+1,{sz:14,c:(w===0||hol)?"#f3b3b5":w===6?"#b7c8fb":"#c4cad3",al:"center",bl:"middle"});
+            if(hol)txt(hol.length>5?hol.slice(0,5):hol,cx+cw/2,cy+ch-6,{sz:9,c:"#f3b3b5",al:"center"});
+            continue;
+          }
+          const c=s.heat[key]||0,lv=c?Math.min(4,Math.ceil(c/total*4)):0;
+          const bxx=cx+2,byy=cy+2,bw2=cw-4,bh2=ch-4;
+          rr(bxx,byy,bw2,bh2,8,C.h[lv],key===fin?C.pri:s.best.has(key)?C.hot:null,2);
+          txt(String(d),bxx+bw2/2,byy+12,{sz:10,wt:500,c:dayC,al:"center"});
+          txt(String(c),bxx+bw2/2,byy+bh2-9,{sz:17,wt:800,c:c?C.text:"#adb5bd",al:"center"});
+          if(key===fin){rr(bxx+bw2/2-15,byy-7,30,14,7,C.pri);txt("확정",bxx+bw2/2,byy+3,{sz:9,wt:700,c:"#fff",al:"center"})}
+          else if(s.best.has(key)){g.beginPath();g.arc(bxx+bw2-2,byy+2,8,0,Math.PI*2);g.fillStyle=C.hot;g.fill();g.lineWidth=2;g.strokeStyle="#fff";g.stroke();
+            txt("★",bxx+bw2-2,byy+6,{sz:9,c:"#fff",al:"center"})}
+        }
+        rowH=Math.max(rowH,30+22+Math.ceil((lead+days)/7)*ch);
+      });
+      y+=rowH+16;
+    }
+  }
+
+  // 범례
+  let lx=P;txt("적음",lx,y+12,{sz:12,c:C.sub});lx+=30;
+  for(let i=1;i<=4;i++){rr(lx,y+2,16,12,3,C.h[i]);lx+=20}
+  txt("많음",lx+2,y+12,{sz:12,c:C.sub});lx+=46;
+  g.beginPath();g.arc(lx+7,y+8,7,0,Math.PI*2);g.fillStyle=C.hot;g.fill();txt("★",lx+7,y+12,{sz:8,c:"#fff",al:"center"});
+  txt("가장 많은 날",lx+19,y+12,{sz:12,c:C.sub});
+  y+=28;
+
+  if(withNames){
+    for(const ln of wrap(`미응답 ${s.pending.length}명${s.pending.length?": "+s.pending.join(", "):" · 모두 응답했어요"}`,WD-P*2,13)){txt(ln,P,y+12,{sz:13,c:C.sub});y+=19}
+  }else txt("숫자는 그날 가능한 인원이에요.",P,y+12,{sz:12,c:C.faint});
+  y+=12+P;
+
+  const out=document.createElement("canvas");out.width=WD*SC;out.height=Math.ceil(y*SC);
+  out.getContext("2d").drawImage(cv,0,0);
+  return out;
+}
+async function copyReport(o){
+  const cv=drawReport(o);
+  const blob=()=>new Promise(r=>cv.toBlob(r,"image/png"));
+  const name=`${o.round.title.replace(/[\\/:*?"<>|]/g,"")}_현황.png`;
+  try{
+    if(!navigator.clipboard?.write||typeof ClipboardItem==="undefined")throw new Error("no clipboard");
+    await navigator.clipboard.write([new ClipboardItem({"image/png":blob()})]);
+    toast("이미지를 복사했어요. 메일에 붙여넣으세요 (Ctrl+V)");
+  }catch{
+    const b=await blob(),a=document.createElement("a");
+    a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    toast("이 브라우저에선 복사가 안 돼서 이미지 파일로 저장했어요");
+  }
 }
 
 // ── 참여자 선택 (관리자): 명단 체크 + 명단에 없는 이름 추가 ─
@@ -999,7 +1131,8 @@ function renderRound(id){
     if(!ident.me||!parts.includes(ident.me)){el.innerHTML="";return}
     const s=summarize(round,parts,responses),cand=new Set(s.dates),pct=parts.length?Math.round(s.responded/parts.length*100):0;
     el.innerHTML=`<div class="card">
-      <div class="card-h"><h3>전체 현황</h3><span class="live" title="다른 사람이 응답하면 바로 반영돼요"><i></i>${syncText(lastSync)}</span></div>
+      <div class="card-h"><h3>전체 현황</h3><div class="row tight"><span class="live" title="다른 사람이 응답하면 바로 반영돼요"><i></i>${syncText(lastSync)}</span>
+        ${respErr?"":`<button class="btn sm" data-act="copyImg" title="메일에 붙여넣을 수 있는 이미지로 복사해요">📋 이미지로 복사</button>`}</div></div>
       ${respErr?`<div class="sub">현황을 불러오지 못했어요. 관리자에게 보안 규칙이 최신인지 확인을 요청해 주세요.</div>`:`
         <div class="prog-row"><span>응답 <b>${s.responded}</b>/${parts.length}명</span><div class="prog"><i style="width:${pct}%"></i></div></div>
         ${s.top.length?`<ol class="top">${s.top.map((d,i)=>`<li><span class="rank">${i+1}</span><span class="d">${fmtDate(d)}</span>
@@ -1019,6 +1152,7 @@ function renderRound(id){
   };
 
   handlers={
+    copyImg:()=>copyReport({round,parts:participantsOf(round,members),responses,withNames:false}),
     all:()=>{datesOf(round).forEach(d=>sel.add(d));dirty=calcDirty();drawMine()},
     none:()=>{sel.clear();dirty=calcDirty();drawMine()},
     save:async()=>{
@@ -1229,7 +1363,7 @@ function renderAdminNew(){
 // ── 관리자: 결과 ──────────────────────────────
 function renderAdminRound(id){
   let round,loaded=false,members=[],responses={},picked=null,lastSync=null;
-  let pSel=new Set(),pDirty=false,pSig="";const pState={typed:""};
+  let pSel=new Set(),pDirty=false,pSig="";const pState={typed:""};let imgNames=false;
   const touch=()=>{lastSync=Date.now()};
   const parts=()=>participantsOf(round,members);
   leaveGuard=()=>pDirty;
@@ -1266,6 +1400,12 @@ function renderAdminRound(id){
           <button class="btn sm" data-act="toggleStatus">${open?"마감하기":"다시 열기"}</button>
         </div>
       </div>
+      <div><div class="img-bar">
+        <button class="btn sm primary" data-act="copyImg">📋 결과 이미지로 복사</button>
+        <label class="chk"><input type="checkbox" id="imgNames" ${imgNames?"checked":""}> 이름 포함</label>
+        <span class="sub">메일에 붙여넣을 수 있는 현황 이미지예요${imgNames?" · 날짜별 가능자와 미응답자 이름이 들어가요":" · 이름 없이 인원만 들어가요"}</span>
+        </div>
+      </div>
       ${fin?`<div class="final-banner"><span class="em">🎉</span><div class="tx"><div class="t">${fmtDate(fin)}로 확정</div>
           <div class="sub">참여자 화면에도 확정일이 표시돼요. 가능 ${s.heat[fin]??0}명 / ${p.length}명</div></div>
           <div class="row tight"><button class="btn sm" data-act="copyFinal">확정 안내 복사</button><button class="btn sm" data-act="unfinal">확정 취소</button></div></div>`:""}
@@ -1297,6 +1437,7 @@ function renderAdminRound(id){
         <div class="row mt" style="margin-top:16px"><button class="btn primary" data-act="saveParts">참여자 저장</button>
           <span class="sub warn" id="pSt" style="font-weight:600">${pDirty?"저장하지 않은 변경이 있어요":""}</span></div>
       </div>`;
+    document.getElementById("imgNames").onchange=e=>{imgNames=e.target.checked;draw()};
     mountPicker(document.getElementById("picker"),{roster:()=>members,sel:pSel,state:pState,onChange:()=>{
       pDirty=true;const el=document.getElementById("pSt");if(el)el.textContent="저장하지 않은 변경이 있어요"}});
     if(pkFocus)document.getElementById("pkIn")?.focus({preventScroll:true});
@@ -1312,6 +1453,7 @@ function renderAdminRound(id){
   handlers={
     copyLink:()=>copy(roundUrl(id)),
     copyMail:()=>copy(mailText(round)),
+    copyImg:()=>copyReport({round,parts:parts(),responses,withNames:imgNames}),
     copyFinal:()=>copy(finalText(round)),
     copyPending:()=>copy(summarize(round,parts(),responses).pending.join(", ")),
     toggleStatus:()=>{
