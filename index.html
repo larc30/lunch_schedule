@@ -46,6 +46,26 @@
   /* 헤더 — 관리자 */
   body.admin header{background:#191f28;border-bottom:0;color:#fff;backdrop-filter:none;-webkit-backdrop-filter:none}
   body.admin .brand .logo{background:rgba(255,255,255,.12)}
+  body.admin{background:#e9edf3}
+  .adminstrip{background:#ffc53d;color:#191f28;font-size:12px;font-weight:700;text-align:center;padding:5px 12px;letter-spacing:0}
+  .adminbtn{display:inline-flex;align-items:center;height:32px;padding:0 12px;border-radius:8px;background:#191f28;color:#fff;font-size:13px;font-weight:700;text-decoration:none;white-space:nowrap}
+  .adminbtn:hover{background:#333d4b}
+  a.logout{text-decoration:none;display:inline-flex;align-items:center}
+  .badge.adm{background:#191f28;color:#ffc53d;margin-left:6px}
+  h2.sec .dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--faint);margin-right:6px;vertical-align:1px}
+  h2.sec .dot.on{background:#12b76a}
+  .rr.closed{background:#f3f5f8;box-shadow:none;border-style:dashed}
+  .rr.closed .rr-title{color:var(--sub)}
+  .rr.closed .prog i{background:var(--faint)}
+  .rr.closed .btn.primary{background:#fff;color:var(--text);border:1px solid var(--line-strong)}
+  .closed-sec{margin-top:22px}
+  .closed-sec summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--sub);padding:6px 4px;list-style:none;user-select:none}
+  .closed-sec summary::-webkit-details-marker{display:none}
+  .closed-sec summary::before{content:"▸";display:inline-block;width:14px;color:var(--faint)}
+  .closed-sec[open] summary::before{content:"▾"}
+  .closed-sec[open] summary{margin-bottom:6px}
+  .item.closed{background:#f3f5f8;box-shadow:none;border-style:dashed}
+  .item.closed .item-title{color:var(--sub);font-weight:600}
   .mode{font-size:11px;font-weight:700;background:#ffc53d;color:#191f28;border-radius:999px;padding:2px 8px;white-space:nowrap}
   .acct{margin-left:auto;display:flex;align-items:center;gap:10px;min-width:0}
   .acct .email{font-size:12px;color:#9aa4b2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -142,7 +162,7 @@
     font-size:14px;font-weight:500;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none;z-index:20;max-width:calc(100% - 32px);width:max-content;text-align:center;
     box-shadow:0 8px 24px rgba(16,24,40,.2)}
   .toast.show{opacity:1;transform:translate(-50%,0)}
-  body.admin .toast{top:calc(110px + env(safe-area-inset-top,0px))}
+  body.admin .toast{top:calc(138px + env(safe-area-inset-top,0px))}
 
   .loading{display:flex;align-items:center;justify-content:center;gap:10px;padding:56px 0;color:var(--faint);font-size:14px}
   .spin{width:18px;height:18px;border-radius:50%;border:2px solid var(--line-strong);border-top-color:var(--pri);animation:spin .8s linear infinite}
@@ -366,6 +386,13 @@ const DEMO = new URLSearchParams(location.search).has("demo") || !firebaseConfig
 const $view = document.getElementById("view");
 let userApi, adminApi, unsubs = [], handlers = {};
 let adminUser = null, adminReady = false;
+let closedOpen = false; // 첫 화면 '마감된 약속' 펼침 상태
+$view.addEventListener("toggle",e=>{if(e.target.id==="closedSec")closedOpen=e.target.open},true);
+// 관리자 권한: 슈퍼관리자(이메일 로그인) / 일반관리자(명단에서 지정된 사람이 이름+PIN으로 로그인)
+let myAdmin = null, myAdminUid = null, myAdminUnsub = null, myAdminLoaded = true;
+const role = () => adminUser ? "super" : (ident.me && myAdmin ? "admin" : null);
+const A = () => adminUser ? adminApi : userApi;           // 관리자 화면에서 쓰는 데이터 접근
+const canSee = r => role()==="super" || (role()==="admin" && r.owner===ident.me); // 일반관리자는 본인이 만든 회차만
 // 일반 사용자 신원: 로그인한 PIN 계정(uid) + 이름별 PIN 계정 목록(accounts) → 내 이름(me)
 const ident = {uid:undefined, accounts:null, me:null, sig:"", subs:new Set(),
   get ready(){return this.uid!==undefined&&this.accounts!==null}};
@@ -604,7 +631,7 @@ function mountPicker(el,o){
 function orderedParticipants(sel,roster){return [...roster.filter(n=>sel.has(n)),...[...sel].filter(n=>!roster.includes(n))]}
 async function addToRoster(names,roster){
   const add=names.filter(n=>!roster.includes(n));
-  if(add.length)await adminApi.saveMembers([...roster,...add]);
+  if(add.length)await A().saveMembers([...roster,...add]);
 }
 
 // ── 한국 공휴일 ───────────────────────────────
@@ -735,6 +762,11 @@ function firebaseData(fs,db){
     watchAccounts(cb){return onSnapshot(collection(db,"accounts"),{includeMetadataChanges:true},
       s=>{const o={};s.docs.forEach(d=>{if(!d.metadata.hasPendingWrites)o[d.id]=d.data()});cb(o)},onErr)},
     resetAccount(name){return deleteDoc(doc(db,"accounts",name))},
+    // 일반관리자 지정 (문서 ID = PIN 계정 uid)
+    watchMyAdmin(uid,cb){return onSnapshot(doc(db,"admins",uid),s=>cb(s.exists()?s.data():null),()=>cb(null))},
+    watchAdmins(cb){return onSnapshot(collection(db,"admins"),s=>{const o={};s.docs.forEach(d=>o[d.id]=d.data());cb(o)},()=>cb({}))},
+    setAdmin(uid,name){return setDoc(doc(db,"admins",uid),{name,addedAt:Date.now()})},
+    removeAdmin(uid){return deleteDoc(doc(db,"admins",uid))},
     watchResponses(id,cb,onError){return onSnapshot(collection(db,"rounds",id,"responses"),s=>{const o={};s.docs.forEach(d=>o[d.id]=d.data());cb(o)},e=>{onErr(e);onError?.(e)})}
   };
 }
@@ -770,7 +802,7 @@ function firebaseAdminApi(app,fs,au){
 // ── 데이터 계층: 데모(localStorage) ───────────
 function localApis(){
   const KEY="lunchpoll-demo4";
-  const empty=()=>({members:[],rounds:{},responses:{},accounts:{}});
+  const empty=()=>({members:[],rounds:{},responses:{},accounts:{},admins:{}});
   const load=()=>{try{return {...empty(),...JSON.parse(localStorage.getItem(KEY))}}catch{return empty()}};
   let state=load();
   const subs=new Set(),notify=()=>subs.forEach(f=>f());
@@ -787,6 +819,10 @@ function localApis(){
     async deleteRound(id){delete state.rounds[id];delete state.responses[id];save()},
     watchAccounts(cb){return sub(()=>cb(clone(state.accounts)))},
     async resetAccount(n){delete state.accounts[n];save()},
+    watchMyAdmin(uid,cb){return sub(()=>cb(state.admins[uid]?clone(state.admins[uid]):null))},
+    watchAdmins(cb){return sub(()=>cb(clone(state.admins)))},
+    async setAdmin(uid,name){state.admins[uid]={name,addedAt:Date.now()};save()},
+    async removeAdmin(uid){delete state.admins[uid];save()},
     watchResponses(id,cb){return sub(()=>cb(clone(state.responses[id]||{})))}
   };
   const UK="lunchpoll-demo-uid";let uid=lsGet(UK);const uSubs=new Set();
@@ -822,9 +858,22 @@ function identChanged(){
   if(sig===ident.sig)return;
   ident.sig=sig;
   const c=ident.accounts,u=ident.uid;
+  const prevMe=ident.me;
   ident.me=c&&u?(Object.values(c).find(x=>x.uid===u)?.name??null):null;
+  syncMyAdmin();
   drawHeader();
   ident.subs.forEach(f=>f());
+  if(prevMe!==ident.me&&!adminUser&&(location.hash||"").startsWith("#/admin"))route();
+}
+function syncMyAdmin(){
+  const u=ident.me?ident.uid:null;
+  if(u===myAdminUid)return;
+  myAdminUnsub?.();myAdminUnsub=null;myAdmin=null;myAdminUid=u;myAdminLoaded=!u;
+  if(u)myAdminUnsub=userApi.watchMyAdmin(u,d=>{
+    const v=d&&d.name===ident.me?d:null,changed=!!v!==!!myAdmin||!myAdminLoaded;
+    myAdmin=v;myAdminLoaded=true;
+    if(changed){if((location.hash||"").startsWith("#/admin")&&!adminUser)route();else drawHeader()}
+  });
 }
 
 // ── 공통: 실행 도우미 · 저장 안 한 변경 보호 ──
@@ -843,7 +892,7 @@ function onHashChange(){
 
 // ── 헤더·푸터·라우터 ──────────────────────────
 function drawHeader(){
-  const h=location.hash||"#/",onAdmin=h.startsWith("#/admin"),adminMode=onAdmin&&!!adminUser;
+  const h=location.hash||"#/",onAdmin=h.startsWith("#/admin"),rl=role(),adminMode=onAdmin&&!!rl;
   document.body.classList.toggle("admin",adminMode);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content",adminMode?"#191f28":"#ffffff");
   const hd=document.getElementById("hd");
@@ -851,24 +900,28 @@ function drawHeader(){
     const tab=h.startsWith("#/admin/members")?"members":"rounds";
     hd.innerHTML=`
       <div class="bar1"><div class="wrap">
-        <a class="brand" href="#/admin"><span class="logo">🍱</span>${esc(APP_NAME)}</a><span class="mode">관리자</span>
-        <div class="acct"><span class="email">${esc(adminUser.email||"")}</span><button class="logout" id="logout">로그아웃</button></div>
+        <a class="brand" href="#/admin"><span class="logo">🍱</span>${esc(APP_NAME)}</a><span class="mode">${rl==="super"?"슈퍼관리자":"관리자"}</span>
+        <div class="acct"><span class="email">${esc(rl==="super"?(adminUser.email||""):ident.me+"님")}</span>
+          ${rl==="super"?`<button class="logout" id="logout">관리자 로그아웃</button>`:`<a class="logout" href="#/">일반 화면으로</a>`}</div>
       </div></div>
+      <div class="adminstrip">🔧 관리자 모드 · 이 화면은 관리자만 볼 수 있어요${rl==="admin"?" · 내가 만든 회차만 보여요":""}</div>
       <div class="bar2"><div class="wrap">
         <a href="#/admin" class="${tab==="rounds"?"on":""}">회차</a>
         <a href="#/admin/members" class="${tab==="members"?"on":""}">명단</a>
         <a href="#/" class="ext">일반 화면 →</a>
       </div></div>`;
-    document.getElementById("logout").onclick=async()=>{await adminApi.logout();toast("로그아웃했어요");location.hash="#/"};
+    const lo=document.getElementById("logout");
+    if(lo)lo.onclick=async()=>{await adminApi.logout();toast("관리자에서 로그아웃했어요");location.hash="#/"};
   }else{
     hd.innerHTML=`<div class="bar1"><div class="wrap">
       <a class="brand" href="#/"><span class="logo">🍱</span>${esc(APP_NAME)}</a><span class="tagline">${esc(APP_TAGLINE)}</span>
-      ${ident.me?`<div class="me"><span class="who">${esc(ident.me)}님</span><button class="btn sm quiet" id="ulogout">로그아웃</button></div>`:""}
+      ${ident.me||rl?`<div class="me">${rl?`<a class="adminbtn" href="#/admin">🔧 관리자 화면</a>`:""}
+        ${ident.me?`<span class="who">${esc(ident.me)}님</span><button class="btn sm quiet" id="ulogout">로그아웃</button>`:""}</div>`:""}
     </div></div>`;
     const ul=document.getElementById("ulogout");
     if(ul)ul.onclick=userLogout;
   }
-  document.getElementById("ft").innerHTML=onAdmin?"":`<a href="#/admin">${adminUser?"관리자 화면으로 →":"🔒 관리자 로그인"}</a>`;
+  document.getElementById("ft").innerHTML=onAdmin||rl?"":`<a href="#/admin">🔒 관리자 로그인</a>`;
 }
 // 일반 사용자 로그아웃: 약속 화면이었으면 첫 화면(로그인)으로
 async function userLogout(){
@@ -1031,9 +1084,9 @@ function renderHome(){
           <div class="item-main"><div class="item-title">${esc(r.title)}</div><div class="sub">${meta(r)}</div></div>
           ${rs===undefined?"":done?`<span class="badge done">✓ 응답 완료</span>`:`<span class="badge todo">응답 필요</span>`}<span class="chev">›</span></a>`}).join("")}`
         :`<div class="card empty-box"><div class="em">🍚</div><b>응답할 약속이 없어요</b><div class="sub">새 약속이 생기면 여기에 나타나요.</div></div>`}
-      ${closed.length?`<h2 class="sec">마감된 약속</h2>${closed.map(r=>`<a class="card item" href="#/r/${encodeURIComponent(r.id)}">
+      ${closed.length?`<details class="closed-sec" id="closedSec" ${closedOpen?"open":""}><summary>마감된 약속 ${closed.length}건</summary>${closed.map(r=>`<a class="card item closed" href="#/r/${encodeURIComponent(r.id)}">
           <div class="item-main"><div class="item-title">${esc(r.title)}</div><div class="sub">${meta(r)}</div></div>
-          ${r.finalDate?`<span class="badge final">확정 ${fmtDate(r.finalDate)}</span>`:`<span class="badge closed">마감</span>`}<span class="chev">›</span></a>`).join("")}`:""}
+          ${r.finalDate?`<span class="badge final">확정 ${fmtDate(r.finalDate)}</span>`:`<span class="badge closed">마감</span>`}<span class="chev">›</span></a>`).join("")}</details>`:""}
     </div>`;
   };
   const onIdent=()=>{syncResp();draw()};
@@ -1188,12 +1241,12 @@ function renderRound(id){
 
 // ── 관리자: 로그인 ────────────────────────────
 function adminGate(render){
-  if(!adminReady){$view.innerHTML=LOADING;return}
-  if(adminUser){render();return}
+  if(!adminReady||!ident.ready||!myAdminLoaded){$view.innerHTML=LOADING;return}
+  if(role()){render();return}
   $view.innerHTML=`
     <form class="card login" id="adminForm" style="margin-top:28px" novalidate>
       <h3>관리자 로그인</h3>
-      <p class="sub lead">회차를 만들고 전체 응답을 확인하는 화면이에요.</p>
+      <p class="sub lead">회차를 만들고 응답을 확인하는 화면이에요.<br>관리자로 지정된 분은 여기서 로그인하지 않아도 돼요. 첫 화면에서 이름 + PIN으로 로그인하면 위쪽에 <b>🔧 관리자 화면</b> 버튼이 생겨요.</p>
       ${DEMO?"":`
         <label class="f" for="em">이메일</label><input type="email" id="em" autocomplete="username" inputmode="email" autocapitalize="off">
         <label class="f" for="pw">비밀번호</label><input type="password" id="pw" autocomplete="current-password">
@@ -1232,41 +1285,46 @@ function renderAdminHome(){
     <div id="roundList">${LOADING}</div>`;
   const drawRounds=()=>{
     if(rounds===null)return;
-    document.getElementById("roundList").innerHTML=rounds.length?rounds.map(r=>{
+    const vis=rounds.filter(canSee),sup=role()==="super";
+    const row=r=>{
       const p=participantsOf(r,members),n=resps[r.id]?p.filter(m=>resps[r.id][m]).length:"-",open=r.status==="open";
-      return `<div class="card rr">
+      return `<div class="card rr ${open?"":"closed"}">
         <div class="rr-main">
           <a class="rr-title" href="#/admin/r/${encodeURIComponent(r.id)}">${esc(r.title)}</a>${badge(r)}
           ${r.finalDate?` <span class="badge final">확정 ${fmtDate(r.finalDate)}</span>`:""}
-          <div class="sub" style="margin-top:2px">${esc(dateSummary(r))}</div>
+          <div class="sub" style="margin-top:2px">${esc(dateSummary(r))}${sup&&r.owner?` · 만든 사람 ${esc(r.owner)}`:""}</div>
           ${progHtml(n,p.length)}
         </div>
         <div class="row tight">
           <a class="btn sm primary" href="#/admin/r/${encodeURIComponent(r.id)}">결과 보기</a>
           <button class="btn sm" data-act="copyMail" data-id="${esc(r.id)}">안내 문구 복사</button>
-          <button class="btn sm" data-act="toggleStatus" data-id="${esc(r.id)}">${open?"마감":"재개"}</button>
+          <button class="btn sm" data-act="toggleStatus" data-id="${esc(r.id)}">${open?"마감하기":"다시 열기"}</button>
           <button class="btn sm danger" data-act="del" data-id="${esc(r.id)}">삭제</button>
         </div>
-      </div>`}).join("")
+      </div>`};
+    const op=vis.filter(r=>r.status==="open"),cl=vis.filter(r=>r.status!=="open");
+    document.getElementById("roundList").innerHTML=vis.length?
+      `<h2 class="sec"><i class="dot on"></i>진행 중 ${op.length}건</h2>${op.map(row).join("")||`<p class="sub" style="margin:0 4px 8px">진행 중인 회차가 없어요.</p>`}
+       ${cl.length?`<h2 class="sec"><i class="dot"></i>마감 ${cl.length}건</h2>${cl.map(row).join("")}`:""}`
       :`<div class="card empty-box"><div class="em">🗓️</div><b>아직 회차가 없어요</b><div class="sub">첫 약속 일정 조사를 만들어 보세요.</div>
           <div class="mt"><a class="btn primary" href="#/admin/new">+ 새 회차 만들기</a></div></div>`;
   };
   const syncCounts=()=>{
-    const ids=new Set(rounds.map(r=>r.id));
+    const ids=new Set(rounds.filter(canSee).map(r=>r.id));
     for(const id of Object.keys(countSubs))if(!ids.has(id)){countSubs[id]();delete countSubs[id]}
-    for(const id of ids)if(!countSubs[id])countSubs[id]=adminApi.watchResponses(id,r=>{resps[id]=r;drawRounds()});
+    for(const id of ids)if(!countSubs[id])countSubs[id]=A().watchResponses(id,r=>{resps[id]=r;drawRounds()});
   };
   const find=el=>rounds.find(x=>x.id===el.dataset.id);
   handlers={
     copyMail:el=>{const r=find(el);if(r)copy(r.finalDate?finalText(r):mailText(r))},
     toggleStatus:el=>{const r=find(el);if(!r)return;
       if(r.status!=="open"&&r.finalDate&&!confirm(`'${r.title}'을(를) 다시 열까요?\n확정일(${fmtDate(r.finalDate)})도 함께 취소돼요.`))return;
-      run(()=>adminApi.updateRound(r.id,statusPatch(r)),r.status==="open"?"마감했어요":"다시 열었어요")},
-    del:el=>{const r=find(el);if(r&&confirm(`'${r.title}' 회차와 응답을 모두 삭제할까요?\n삭제하면 되돌릴 수 없어요.`))run(()=>adminApi.deleteRound(r.id),"삭제했어요")}
+      run(()=>A().updateRound(r.id,statusPatch(r)),r.status==="open"?"마감했어요":"다시 열었어요")},
+    del:el=>{const r=find(el);if(r&&confirm(`'${r.title}' 회차와 응답을 모두 삭제할까요?\n삭제하면 되돌릴 수 없어요.`))run(()=>A().deleteRound(r.id),"삭제했어요")}
   };
   unsubs.push(
-    adminApi.watchMembers(m=>{members=m;drawRounds()}),
-    adminApi.watchRounds(r=>{rounds=r;syncCounts();drawRounds()}),
+    A().watchMembers(m=>{members=m;drawRounds()}),
+    A().watchRounds(r=>{rounds=r;syncCounts();drawRounds()}),
     ()=>Object.values(countSubs).forEach(u=>u())
   );
 }
@@ -1345,7 +1403,7 @@ function renderAdminNew(){
       try{
         const list=orderedParticipants(parts,roster);
         await addToRoster(list,roster);
-        const id=await adminApi.createRound({title,status:"open",items:{date:[...sel].sort()},members:list});
+        const id=await A().createRound({title,status:"open",items:{date:[...sel].sort()},members:list,owner:adminUser?null:ident.me});
         done=true;toast("회차를 만들었어요. 안내 문구를 복사해 공유하세요");
         location.hash=`#/admin/r/${encodeURIComponent(id)}`;
       }catch(e){toast("만들지 못했어요: "+e.message);busy=false;if(btn.isConnected){btn.disabled=false;btn.textContent="회차 만들기"}}
@@ -1353,7 +1411,7 @@ function renderAdminNew(){
   };
   drawCal();
   picker=mountPicker(document.getElementById("picker"),{roster:()=>roster,sel:parts,onChange:update});
-  unsubs.push(adminApi.watchMembers(m=>{
+  unsubs.push(A().watchMembers(m=>{
     roster=m;
     if(!rosterInit){rosterInit=true;m.forEach(n=>parts.add(n))} // 처음엔 전원 선택
     picker.redraw();update();
@@ -1385,6 +1443,7 @@ function renderAdminRound(id){
   const draw=()=>{
     if(!loaded)return;
     if(!round){$view.innerHTML=`<div class="card empty-box"><div class="em">🔍</div><b>회차를 찾을 수 없어요</b><div class="mt"><a class="btn" href="#/admin">회차 목록으로</a></div></div>`;return}
+    if(!canSee(round)){$view.innerHTML=`<div class="card empty-box"><div class="em">🔒</div><b>이 회차를 볼 권한이 없어요</b><div class="sub">다른 관리자가 만든 회차예요.</div><div class="mt"><a class="btn" href="#/admin">회차 목록으로</a></div></div>`;return}
     const p=parts(),s=summarize(round,p,responses),cand=new Set(s.dates),open=round.status==="open",fin=round.finalDate;
     const sig=JSON.stringify(p);if(!pDirty&&sig!==pSig){pSig=sig;pSel=new Set(p)}
     if(picked&&!cand.has(picked))picked=null;
@@ -1395,7 +1454,6 @@ function renderAdminRound(id){
       <div class="page-h with-act">
         <div><h1>${esc(round.title)}${badge(round)}</h1><p class="sub">${esc(dateSummary(round))}</p></div>
         <div class="row tight">
-          <button class="btn sm" data-act="copyLink">응답 링크 복사</button>
           <button class="btn sm" data-act="copyMail">안내 문구 복사</button>
           <button class="btn sm" data-act="toggleStatus">${open?"마감하기":"다시 열기"}</button>
         </div>
@@ -1458,32 +1516,33 @@ function renderAdminRound(id){
     copyPending:()=>copy(summarize(round,parts(),responses).pending.join(", ")),
     toggleStatus:()=>{
       if(round.status!=="open"&&round.finalDate&&!confirm(`다시 열까요?\n확정일(${fmtDate(round.finalDate)})도 함께 취소돼요.`))return;
-      run(()=>adminApi.updateRound(id,statusPatch(round)),round.status==="open"?"마감했어요":"다시 열었어요")},
+      run(()=>A().updateRound(id,statusPatch(round)),round.status==="open"?"마감했어요":"다시 열었어요")},
     finalize:()=>{
       if(!picked)return;
       if(!confirm(`${fmtDate(picked)}로 확정할까요?\n\n응답이 마감되고, 참여자 화면에 확정일이 표시돼요.`))return;
-      run(()=>adminApi.updateRound(id,{finalDate:picked,status:"closed"}),"확정했어요. '확정 안내 복사'로 공유하세요");
+      run(()=>A().updateRound(id,{finalDate:picked,status:"closed"}),"확정했어요. '확정 안내 복사'로 공유하세요");
     },
-    unfinal:()=>{if(confirm("확정을 취소할까요? (마감 상태는 그대로예요)"))run(()=>adminApi.updateRound(id,{finalDate:null}),"확정을 취소했어요")},
+    unfinal:()=>{if(confirm("확정을 취소할까요? (마감 상태는 그대로예요)"))run(()=>A().updateRound(id,{finalDate:null}),"확정을 취소했어요")},
     saveParts:async()=>{
       if(!pSel.size)return toast("참여자를 1명 이상 골라 주세요");
       const list=orderedParticipants(pSel,members);
       const dropped=parts().filter(n=>!pSel.has(n)&&responses[n]);
       if(dropped.length&&!confirm(`${dropped.join(", ")}님은 이미 응답했어요. 빼면 집계에서 빠져요(응답 데이터는 남아요). 계속할까요?`))return;
-      try{await addToRoster(list,members);await adminApi.updateRound(id,{members:list});pDirty=false;pSig="";draw();toast("참여자를 저장했어요")}
+      try{await addToRoster(list,members);await A().updateRound(id,{members:list});pDirty=false;pSig="";draw();toast("참여자를 저장했어요")}
       catch(e){toast("저장하지 못했어요: "+e.message)}
     }
   };
   unsubs.push(
-    adminApi.watchRound(id,r=>{round=r;loaded=true;touch();draw()}),
-    adminApi.watchMembers(m=>{members=m;touch();draw()}),
-    adminApi.watchResponses(id,r=>{responses=r;touch();draw()})
+    A().watchRound(id,r=>{round=r;loaded=true;touch();draw()}),
+    A().watchMembers(m=>{members=m;touch();draw()}),
+    A().watchResponses(id,r=>{responses=r;touch();draw()})
   );
 }
 
 // ── 관리자: 명단 (사람별 목록 + PIN 현황) ──────
 function renderAdminMembers(){
-  let members=[],accounts={},q="",addText="";
+  let members=[],accounts={},admins={},q="",addText="";
+  const sup=role()==="super",isAdm=n=>!!accounts[n]&&admins[accounts[n].uid]?.name===n;
   $view.innerHTML=`
     <div class="page-h"><h1>명단</h1><p class="sub">약속에 참여할 수 있는 사람 전체예요. 회차마다 이 중에서 참여자를 골라요.<br>각자 여기 적힌 이름을 입력해서 로그인해요 (띄어쓰기·대소문자는 무시).</p></div>
     <div class="card">
@@ -1513,10 +1572,11 @@ function renderAdminMembers(){
     document.getElementById("list").innerHTML=!members.length?`<div class="empty-box" style="padding:20px 0"><div class="em">👥</div><b>아직 아무도 없어요</b><div class="sub">위에서 이름을 추가하세요.</div></div>`
       :!shown.length?`<span class="muted">'${esc(q)}'에 해당하는 이름이 없어요.</span>`
       :shown.map(([n,i])=>`<div class="ritem">
-        <div class="person"><span class="idx">${i+1}</span><div><b>${esc(n)}</b><div class="sub">${pinLine(accounts[n])}</div></div></div>
+        <div class="person"><span class="idx">${i+1}</span><div><b>${esc(n)}</b>${isAdm(n)?`<span class="badge adm">관리자</span>`:""}<div class="sub">${pinLine(accounts[n])}</div></div></div>
         <div class="row tight">
+          ${sup&&accounts[n]?`<button class="btn sm" data-act="${isAdm(n)?"rmAdmin":"mkAdmin"}" data-v="${esc(n)}">${isAdm(n)?"관리자 해제":"관리자 지정"}</button>`:""}
           ${accounts[n]?`<button class="btn sm" data-act="reset" data-v="${esc(n)}">PIN 초기화</button>`:""}
-          <button class="btn sm danger" data-act="del" data-v="${esc(n)}">삭제</button>
+          ${sup?`<button class="btn sm danger" data-act="del" data-v="${esc(n)}">삭제</button>`:""}
         </div>
       </div>`).join("");
     const orphans=Object.keys(accounts).filter(n=>!members.includes(n));
@@ -1546,37 +1606,49 @@ function renderAdminMembers(){
       // 예전 PIN이 남아 있는 이름은 처리 방법 확인
       const old=add.filter(n=>accounts[n]);
       if(old.length&&confirm(`${old.join(", ")}님은 예전 PIN이 남아 있어요.\n\n[확인] 예전 PIN을 지우고 추가 (처음 로그인할 때 새로 설정)\n[취소] 예전 PIN 그대로 사용`)){
-        if(!await run(async()=>{for(const n of old)await adminApi.resetAccount(n)}))return;
+        if(!await run(async()=>{for(const n of old)await A().resetAccount(n)}))return;
       }
-      if(await run(()=>adminApi.saveMembers([...members,...add]),
+      if(await run(()=>A().saveMembers([...members,...add]),
         `${add.length}명 추가했어요${dup.length?` (제외: ${dup.join(", ")})`:""}`)){addText="";ta.value=""}
       ta.focus();
     },
     del:async el=>{
       const n=el.dataset.v,a=accounts[n];
       if(!confirm(`'${n}'님을 명단에서 삭제할까요?${a?"\n등록된 PIN도 같이 삭제돼요.":""}\n\n이미 만든 회차의 참여자 목록과 응답은 그대로 남아요.`))return;
-      await run(async()=>{await adminApi.saveMembers(members.filter(x=>x!==n));if(a)await adminApi.resetAccount(n)},"삭제했어요");
+      await run(async()=>{if(isAdm(n))await A().removeAdmin(a.uid);await A().saveMembers(members.filter(x=>x!==n));if(a)await A().resetAccount(n)},"삭제했어요");
     },
     reset:async el=>{
       const n=el.dataset.v;
-      if(!confirm(`'${n}'님의 PIN을 초기화할까요?\n\n기존 응답은 유지되고, 다음 로그인 때 PIN을 새로 정해요.`))return;
-      await run(()=>adminApi.resetAccount(n),"초기화했어요");
+      const wasAdm=isAdm(n),uid=accounts[n]?.uid;
+      if(!confirm(`'${n}'님의 PIN을 초기화할까요?\n\n기존 응답은 유지되고, 다음 로그인 때 PIN을 새로 정해요.${wasAdm?"\n관리자 지정도 함께 풀려요. 새 PIN 등록 후 다시 지정해 주세요.":""}`))return;
+      await run(async()=>{if(wasAdm&&sup)await A().removeAdmin(uid);await A().resetAccount(n)},"초기화했어요");
+    },
+    mkAdmin:async el=>{
+      const n=el.dataset.v,a=accounts[n];if(!a)return;
+      if(!confirm(`'${n}'님을 관리자로 지정할까요?\n\n· 이름 + PIN으로 로그인하면 관리자 화면이 열려요\n· 회차 만들기, 명단에 이름 추가, PIN 초기화를 할 수 있어요\n· 본인이 만든 회차의 응답만 볼 수 있어요`))return;
+      await run(()=>A().setAdmin(a.uid,n),`${n}님을 관리자로 지정했어요`);
+    },
+    rmAdmin:async el=>{
+      const n=el.dataset.v,a=accounts[n];if(!a)return;
+      if(!confirm(`'${n}'님의 관리자 지정을 해제할까요?\n그 사람이 만든 회차는 남고, 슈퍼관리자만 관리할 수 있게 돼요.`))return;
+      await run(()=>A().removeAdmin(a.uid),"관리자 지정을 해제했어요");
     },
     sort:async()=>{
       const sorted=[...members].sort((a,b)=>a.localeCompare(b,"ko"));
       if(JSON.stringify(sorted)===JSON.stringify(members))return toast("이미 가나다순이에요");
-      await run(()=>adminApi.saveMembers(sorted),"가나다순으로 정렬했어요");
+      await run(()=>A().saveMembers(sorted),"가나다순으로 정렬했어요");
     },
-    readd:async el=>{const n=el.dataset.v;await run(()=>adminApi.saveMembers([...members,n]),`${n}님을 다시 추가했어요 (예전 PIN 유지)`)},
+    readd:async el=>{const n=el.dataset.v;await run(()=>A().saveMembers([...members,n]),`${n}님을 다시 추가했어요 (예전 PIN 유지)`)},
     pinDel:async el=>{
       const n=el.dataset.v;
       if(!confirm(`'${n}'님의 남은 PIN을 삭제할까요?`))return;
-      await run(()=>adminApi.resetAccount(n),"PIN을 삭제했어요");
+      await run(()=>A().resetAccount(n),"PIN을 삭제했어요");
     }
   };
   unsubs.push(
-    adminApi.watchMembers(m=>{members=m;drawList()}),
-    adminApi.watchAccounts(c=>{accounts=c;drawList()})
+    A().watchMembers(m=>{members=m;drawList()}),
+    A().watchAccounts(c=>{accounts=c;drawList()}),
+    sup?A().watchAdmins(a=>{admins=a;drawList()}):null
   );
 }
 
